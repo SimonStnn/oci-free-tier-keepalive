@@ -1,0 +1,12 @@
+# Logs & runtime data
+*.log
+*.log.tmp
+mem_history.log
+keepalive.log
+memory_alerts.log
+
+# Lockfiles
+*.lock
+
+# Tijdelijke bestanden
+*.tmp
