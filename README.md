@@ -1,57 +1,74 @@
-# Oracle Always Free RAM Keep-Alive
+# OCI Free Tier Keep-Alive
 
-Houdt het fysieke RAM-gebruik dynamisch op **~22%** (~2.5–2.6 GiB van 11 GiB) zodat Oracle Cloud de VM niet als inactief beschouwt en uitschakelt (drempel: 20% over 7 dagen).
+![Platform](https://img.shields.io/badge/platform-Linux-lightgrey?logo=linux&logoColor=white)
+![Oracle Cloud](https://img.shields.io/badge/Oracle_Cloud-Always_Free-F80000?logo=oracle&logoColor=white)
+![Shell](https://img.shields.io/badge/language-Bash-4EAA25?logo=gnubash&logoColor=white)
+![Target RAM](https://img.shields.io/badge/RAM_target-~22%25-blue)
 
-## Bestanden in deze repository
-- `dynamic-ram-keepalive.sh`: Achtergrondscript dat elke minuut via de root crontab draait. Regelt het mounten van `ramfs`, schaalt `/mnt/ramdisk/keepalive.bin`, en schrijft naar alle logs:
-  - **`flock` lockfile:** Voorkomt dubbele runs (`/var/run/dynamic-ram-keepalive.lock`).
-  - **OOM-noodrem:** Leegt de ramdisk direct als `available` RAM onder de `512 MiB` zakt.
-  - **Logging:** Logt wijzigingen in `keepalive.log`, dips onder 20% in `memory_alerts.log` (max 200 regels per log) en het laatste uur aan percentages in `mem_history.log` (60 metingen).
-- `check_mem.sh`: Puur read-only live dashboard met uptime, CPU-load, `free -h`, visuele RAM-balk, cronjob-status, top 3 processen, recente logs/alerts en een 60-minuten sparkline-grafiek. Hoeft **niet** open te staan om het geheugenbeheer te laten werken.
-- `install.sh`: Automatisch installatiescript (rechten, root crontab, opruimen oude systemd-service, eerste run en automatische verificatie via `verify.sh`).
-- `verify.sh`: Controleert of alle scripts, cronjob, `ramfs`-mount en RAM-drempel correct werken.
-- `uninstall.sh`: Verwijdert de cronjob, leegt en unmount `/mnt/ramdisk`, ruimt de lockfile op en vraagt optioneel of je de logs wilt verwijderen (gebruik `--keep-logs` om logs zonder vraag te behouden).
-- `.gitignore`: Houdt gegenereerde `.log`- en `.lock`-bestanden buiten Git.
+A lightweight, automated `ramfs` keep-alive script and read-only terminal dashboard for **Oracle Cloud Always Free** VMs.
 
-## Setup Guide (nieuwe installatie)
-1. Clone de repository naar de home-map:
+## The Problem
+Oracle Cloud Infrastructure (OCI) automatically reclaims "idle" Always Free compute instances if, over a 7-day period, the 95th percentile of CPU, network, **and** memory utilization all remain below **20%**. For lightweight home-lab or dev servers that sit mostly idle, this can lead to unexpected shutdowns and lost uptime.
+
+## How This Solves It
+Instead of running heavy background workloads or wasting CPU cycles, this tool keeps physical RAM utilization steadily around your configured target (default **22%**) using a dynamic `ramfs` mount (`/mnt/ramdisk`):
+
+- **Non-swappable memory:** Uses `ramfs` (not `tmpfs`), so allocated memory always counts toward physical RAM usage and never spills into swap.
+- **Dynamic scaling:** Measures real memory usage every minute via cron and sizes `/mnt/ramdisk/keepalive.bin` only by what is needed to reach your target. It only writes when the difference is `>= 50 MiB`.
+- **OOM safeguard:** Immediately clears the ramdisk if available system memory drops below `512 MiB`.
+- **Concurrency protection:** Uses `flock` (`/var/run/dynamic-ram-keepalive.lock`) so overlapping cron runs never collide.
+- **Lightweight logging:** Logs adjustments to `keepalive.log`, dips below 20% to `memory_alerts.log` (capped at 200 lines each), and the last 60 minutes of usage to `mem_history.log`.
+
+## Quick Start (Installation)
+
+1. Clone the repository:
    ```bash
-   git clone ssh://git@git.stijnen.be:3022/simon/oracle-vm-keep-alive.git ~/oracle-keep-alive
+   git clone [https://github.com/SimonStnn/oci-free-tier-keepalive.git](https://github.com/SimonStnn/oci-free-tier-keepalive.git) ~/oracle-keep-alive
    cd ~/oracle-keep-alive
    ```
-2. Draai het installatiescript (voert direct `verify.sh` uit):
+2. Run the installer (this also runs `verify.sh` at the end):
    ```bash
+   # Default target (22%)
    ./install.sh
-   ```
 
-## Huidige status nakijken
-- **Snelle installatie- en statuscheck:**
+   # Custom target in percentage
+   ./install.sh --target 25%
+
+   # Custom target in megabytes
+   ./install.sh --target 3000MB
+   ```
+   > **Note:** Setting a target below **20%** triggers a warning during installation, as Oracle Cloud may still consider the VM idle.
+
+## Monitoring & Status Checks
+
+- **Verify installation and threshold:**
   ```bash
   ~/oracle-keep-alive/verify.sh
   ```
-- **Live dashboard (elke 5 seconden ververst):**
+- **Open the live dashboard (refreshes every 5 seconds):**
   ```bash
   watch -c -n 5 ~/oracle-keep-alive/check_mem.sh
   ```
-- **Cronjob bekijken:**
+- **Inspect the cron job:**
   ```bash
   sudo crontab -l
   ```
-- **Logs bekijken:**
+- **View logs:**
   ```bash
   tail -f ~/oracle-keep-alive/keepalive.log
   cat ~/oracle-keep-alive/memory_alerts.log
   ```
 
-## Uitschakelen en verwijderen
-- **Standaard (vraagt of logs weg mogen):**
+## Uninstalling
+
+- **Standard uninstall (prompts before deleting logs):**
   ```bash
   ~/oracle-keep-alive/uninstall.sh
   ```
-- **Logs direct behouden:**
+- **Keep existing logs without prompting:**
   ```bash
   ~/oracle-keep-alive/uninstall.sh --keep-logs
   ```
 
-## Herstarts
-De `ramfs`-mount verdwijnt bij een reboot, maar de cronjob herstelt hem automatisch binnen 1 minuut na het opstarten.
+## Reboot Behavior
+The `ramfs` mount is cleared on reboot, which is expected. The root cron job automatically remounts `/mnt/ramdisk` and restores memory usage within 1 minute after startup.

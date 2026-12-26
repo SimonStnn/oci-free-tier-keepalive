@@ -8,10 +8,16 @@ MAX_KEEPALIVE_MIB=2600
 MIN_AVAILABLE_MIB=512
 LOCKFILE="/var/run/dynamic-ram-keepalive.lock"
 BASE_DIR="/home/ubuntu/oracle-keep-alive"
+CONFIG_FILE="$BASE_DIR/config.conf"
 LOGFILE="$BASE_DIR/keepalive.log"
 ALERT_LOG="$BASE_DIR/memory_alerts.log"
 HISTFILE="$BASE_DIR/mem_history.log"
 MAX_LOG_LINES=200
+
+# Laad configuratie uit install.sh indien aanwezig
+if [ -f "$CONFIG_FILE" ]; then
+    source "$CONFIG_FILE"
+fi
 
 # 1. Voorkom dubbele runs met flock
 exec 200>"$LOCKFILE"
@@ -69,8 +75,13 @@ if [ "$AVAIL_MIB" -lt "$MIN_AVAILABLE_MIB" ] && [ "$CURRENT_FILE_MIB" -gt 0 ]; t
     exit 0
 fi
 
-# Doelgeheugen (22% van totaal)
-TARGET_MIB=$(awk "BEGIN {printf \"%.0f\", $TOTAL_MIB * ($TARGET_PCT / 100)}")
+# Doelgeheugen bepalen op basis van config.conf (pct of mib)
+if [ "$TARGET_TYPE" = "mib" ] && [ -n "$TARGET_VAL" ]; then
+    TARGET_MIB="$TARGET_VAL"
+else
+    TARGET_PCT="${TARGET_VAL:-$TARGET_PCT}"
+    TARGET_MIB=$(awk "BEGIN {printf \"%.0f\", $TOTAL_MIB * ($TARGET_PCT / 100)}")
+fi
 
 # Werkelijk verbruik zonder onze keepalive-file
 OTHER_USED_MIB=$((USED_MIB - CURRENT_FILE_MIB))

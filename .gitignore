@@ -8,5 +8,8 @@ memory_alerts.log
 # Lockfiles
 *.lock
 
-# Tijdelijke bestanden
+# Temp files
 *.tmp
+
+# Local config
+config.conf
